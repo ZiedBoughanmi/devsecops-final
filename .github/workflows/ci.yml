@@ -45,16 +45,20 @@ jobs:
       - name: Build Java project with Maven
         run: mvn clean package
 
+
       # SonarCloud scan
       - name: SonarCloud Scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ secrets.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ secrets.SONAR_PROJECT_KEY }}
         run: |
           mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
             -Dsonar.host.url=https://sonarcloud.io \
-            -Dsonar.organization=${{ secrets.SONAR_ORGANIZATION }} \
-            -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }} \
+            -Dsonar.organization="$SONAR_ORGANIZATION" \
+            -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
             -Dsonar.qualitygate.wait=true
+
 
       # Build Docker image
       - name: Build Docker image
@@ -99,6 +103,9 @@ jobs:
       # Push Docker image
       - name: Push Docker image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          docker tag $DOCKER_IMAGE_NAME ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-final:latest
-          docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-final:latest
+          docker tag "$DOCKER_IMAGE_NAME" "$DOCKERHUB_USERNAME/devsecops-final:latest"
+          docker push "$DOCKERHUB_USERNAME/devsecops-final:latest"
+
