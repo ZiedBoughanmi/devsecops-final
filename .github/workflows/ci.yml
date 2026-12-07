@@ -13,24 +13,81 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      DOCKER_IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-final:latest
+      DOCKER_IMAGE_NAME: devsecops-final:latest
 
     steps:
-      # Checkout the code
+      # Checkout repository
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
-      # Install Java
+      # Gitleaks scan
+      - name: Run Gitleaks scan
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'true'
+
+      # Set up Java
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      # Compile Java code
+      # Compile Java
       - name: Compile Java
         run: mvn compile
 
       # Build Maven
       - name: Build Java project with Maven
         run: mvn clean package
+
+      # Build Docker image
+      - name: Build Docker image
+        run: docker build -t $DOCKER_IMAGE_NAME .
+
+      # Test Docker image
+      - name: Test Docker image locally
+        run: |
+          docker run -d --name devsecops-final-test -p 8080:8080 $DOCKER_IMAGE_NAME
+          sleep 15
+          curl -f http://localhost:8080/
+          docker stop devsecops-final-test
+          docker rm devsecops-final-test
+
+      # Trivy scan
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: devsecops-final:latest
+          format: 'json'
+          output: 'trivy-report.json'
+          exit-code: '1'
+          severity: 'CRITICAL,HIGH'
+          scanners: 'vuln'
+
+      # Upload Trivy report
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: trivy-report
+          path: trivy-report.json
+
+      # Login to Docker Hub
+      - name: Login to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Push Docker image
+      - name: Push Docker image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker tag $DOCKER_IMAGE_NAME ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-final:latest
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-final:latest
